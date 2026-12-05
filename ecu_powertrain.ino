@@ -200,8 +200,8 @@ void setup() {
       Serial.println (settings.exactBitRate () ? "yes" : "no") ;
       Serial.print ("Distance            ") ;
       Serial.print (settings.ppmFromDesiredBitRate ()) ;
-      Serial.println (" ppm") ;
-      Serial.print ("Sample point:       ") ;
+      Serial.println (" ppm");
+      Serial.print ("Sample point:");
       Serial.print (settings.samplePointFromBitStart ()) ;
       Serial.println ("%") ;*/
       Serial.println("CAN Inicializada! OK!");

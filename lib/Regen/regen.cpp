@@ -1,72 +1,55 @@
 #include "regen.h"
+
 #include <math.h>
 #include <stdlib.h>
 // funões de inicialização
 
-namespace
-{
+namespace {
 
-  float limites(float a, float min, float max)
-  {
-    if (a > max)
-      return max;
-    if (a < min)
-      return min;
-    return a;
-  };
+float limites(float a, float min, float max) {
+  if (a > max) return max;
+  if (a < min) return min;
+  return a;
+};
 
-  bool numeroValido(float a)
-  {
-    return isfinite(a);
-  }
+bool numeroValido(float a) { return isfinite(a); }
 
-  void adicionaMotivo(uint16_t *motivos, uint16_t motivo)
-  {
-    *motivos |= motivo;
-  }
+void adicionaMotivo(uint16_t* motivos, uint16_t motivo) { *motivos |= motivo; }
 
-  // faz descer em funcao afim
-  float fatorDescendo(float x, float ini, float fim)
-  {
-    if (x <= ini)
-      return 1.0f;
-    if (x >= fim)
-      return 0.0f;
-    return (fim - x) / (fim - ini);
-  }
+// faz descer em funcao afim
+float fatorDescendo(float x, float ini, float fim) {
+  if (fim <= ini) return 0.0f;
 
-  // verificar se o pedal ta OK
-  bool pedalPlausivel(const RegenParams *params, const RegenIn *input)
-  {
-    if (!input->pedal_filtro_ok)
-      return false; // filtro ainda não encheu
+  if (x <= ini) return 1.0f;
 
-    int diferenca = input->pedal1 - input->pedal2;
-    if (diferenca < 0)
-      diferenca = -diferenca; // valor absoluto
-    if (diferenca > params->pedal_tolerancia)
-      return false; // sensores discordam
+  if (x >= fim) return 0.0f;
 
-    int baixo = params->pedal_min - params->pedal_margem_baixa;
-    int alto = params->pedal_max + params->pedal_margem_alta;
-    if (input->pedal1 < baixo || input->pedal1 > alto)
-      return false;
-    if (input->pedal2 < baixo || input->pedal2 > alto)
-      return false;
-
-    return true;
-  }
-
+  return (fim - x) / (fim - ini);
 }
+
+// verificar se o pedal ta OK
+bool pedalPlausivel(const RegenParams* params, const RegenIn* input) {
+  if (!input->pedal_filtro_ok) return false;  // filtro ainda não encheu
+
+  int diferenca = input->pedal1 - input->pedal2;
+  if (diferenca < 0) diferenca = -diferenca;               // valor absoluto
+  if (diferenca > params->pedal_tolerancia) return false;  // sensores discordam
+
+  int baixo = params->pedal_min - params->pedal_margem_baixa;
+  int alto = params->pedal_max + params->pedal_margem_alta;
+  if (input->pedal1 < baixo || input->pedal1 > alto) return false;
+  if (input->pedal2 < baixo || input->pedal2 > alto) return false;
+
+  return true;
+}
+
+}  // namespace
 
 // Inicialização dos parâmetros padrão
 
-void regenParamsPadrao(RegenParams *params)
-{
-
+void regenParamsPadrao(RegenParams* params) {
   // proteção contra ponteiros nulos
-  if (params == nullptr)
-  {
+  if (params == nullptr) {
     return;
   }
 
@@ -111,12 +94,9 @@ void regenParamsPadrao(RegenParams *params)
 
 // Reset dos estados
 
-void regenReset(RegenState *state)
-{
-
+void regenReset(RegenState* state) {
   // proteção contra ponteiros nulos
-  if (state == nullptr)
-  {
+  if (state == nullptr) {
     return;
   }
 
@@ -129,24 +109,18 @@ void regenReset(RegenState *state)
 
 // verifica se os parâmetros são válidos
 
-void regenStep(
-    const RegenParams *params,
-    RegenState *state,
-    const RegenIn *input,
-    uint32_t agora_ms,
-    RegenOut *output)
-{
-
-  if (params == nullptr || state == nullptr || input == nullptr || output == nullptr)
-  {
+void regenStep(const RegenParams* params, RegenState* state,
+               const RegenIn* input, uint32_t agora_ms, RegenOut* output) {
+  if (params == nullptr || state == nullptr || input == nullptr ||
+      output == nullptr) {
     return;
   }
 
-  //  ver se passou 10ms para retornar o looop( se passou de 0.5s usar dt = 0.5s)
+  //  ver se passou 10ms para retornar o looop( se passou de 0.5s usar dt =
+  //  0.5s)
 
   float dt = 0.0f;
-  if (state->iniciado)
-  {
+  if (state->iniciado) {
     uint32_t passou = agora_ms - state->t_anterior;
     dt = (passou > 50) ? 0.05f : (float)passou / 1000.0f;
   }
@@ -155,7 +129,7 @@ void regenStep(
 
   // zera tudo
 
-  uint16_t m = 0; // motivos
+  uint16_t m = 0;  // motivos
   output->torque = 0.0f;
   output->alvo = 0.0f;
   output->idle = true;
@@ -164,16 +138,13 @@ void regenStep(
 
   // se os dados Ok
 
-  bool dadosOk = numeroValido(input->rpm) &&
-                 numeroValido(input->tensao) &&
-                 numeroValido(input->tq_min_avl) &&
-                 numeroValido(input->term) &&
+  bool dadosOk = numeroValido(input->rpm) && numeroValido(input->tensao) &&
+                 numeroValido(input->tq_min_avl) && numeroValido(input->term) &&
                  (input->tensao) >= (params->v_plausivel_min);
 
   // proteção contra tensao inválida
 
-  if (dadosOk)
-  {
+  if (dadosOk) {
     if (input->tensao >= params->v_corte)
       state->trava_tensao = true;
     else if (input->tensao < params->v_religa)
@@ -182,12 +153,10 @@ void regenStep(
 
   // se não tiver no drive zera tudo e retorna nao pronto
 
-  if (!input->em_drive || !input->sistema_pronto)
-  {
+  if (!input->em_drive || !input->sistema_pronto) {
     state->ultimo_torque = 0.0f;
     state->lift_ativo = false;
-    if (input->em_drive)
-      adicionaMotivo(&m, RM_NAO_PRONTO);
+    if (input->em_drive) adicionaMotivo(&m, RM_NAO_PRONTO);
     output->motivos = m;
     return;
   }
@@ -197,16 +166,13 @@ void regenStep(
   bool pedalOk = pedalPlausivel(params, input);
   float acel = 0.0f;
 
-  if (pedalOk)
-  {
+  if (pedalOk) {
     acel = (input->tq_acel > 0.0f) ? input->tq_acel : 0.0f;
     if (!state->lift_ativo && acel <= params->lift_entra_nm)
       state->lift_ativo = true;
     else if (state->lift_ativo && acel > params->lift_sai_nm)
       state->lift_ativo = false;
-  }
-  else
-  {
+  } else {
     state->lift_ativo = false;
     adicionaMotivo(&m, RM_PEDAL_FALHA);
   }
@@ -215,13 +181,10 @@ void regenStep(
   float alvo = 0.0f;
   bool regen = false;
 
-  if (input->freio)
-  {
+  if (input->freio) {
     alvo = params->torque_freio;
     regen = alvo < 0.0f;
-  }
-  else if (state->lift_ativo)
-  {
+  } else if (state->lift_ativo) {
     alvo = params->torque_lift;
     regen = alvo < 0.0f;
   }
@@ -236,13 +199,10 @@ void regenStep(
     adicionaMotivo(&corte, RM_TIMEOUT_A4);
   if (params->usar_flt_id && input->flt_id != params->flt_id_ok)
     adicionaMotivo(&corte, RM_FALHA_BRM);
-  if (!dadosOk)
-    adicionaMotivo(&corte, RM_DADO_INVALIDO);
-  if (state->trava_tensao)
-    adicionaMotivo(&corte, RM_TRAVA_SOBRETENSAO);
+  if (!dadosOk) adicionaMotivo(&corte, RM_DADO_INVALIDO);
+  if (state->trava_tensao) adicionaMotivo(&corte, RM_TRAVA_SOBRETENSAO);
 
-  if (corte != 0)
-  {
+  if (corte != 0) {
     state->ultimo_torque = 0.0f;
     output->torque = 0.0f;
     output->alvo = 0.0f;
@@ -252,28 +212,35 @@ void regenStep(
     return;
   }
 
+  if (regen && state->ultimo_torque > 0.0f) {
+    state->ultimo_torque = 0.0f;
+
+    output->torque = 0.0f;
+    output->alvo = 0.0f;
+    output->idle = true;
+    output->estado = RegenEstado::Pronto;
+    output->motivos = m;
+
+    return;
+  }
   // ve se o pioto pede regen ou o torque anterior ainda é negativo
 
   bool regenCtx = regen || (state->ultimo_torque < 0.0f);
 
   // se não estiver em regen, faz a rampa de torque positivo (tração) e retorna
-  //  curva de torque positivo (protecao pra nao zerar instantaneamente e nao dar tranco)
+  //  curva de torque positivo (protecao pra nao zerar instantaneamente e nao
+  //  dar tranco)
 
-  if (!regenCtx)
-  {
+  if (!regenCtx) {
     float t = acel;
 
-    if (params->taxa_tracao_sobe > 0.0f && t > state->ultimo_torque)
-    {
+    if (params->taxa_tracao_sobe > 0.0f && t > state->ultimo_torque) {
       float teto = state->ultimo_torque + params->taxa_tracao_sobe * dt;
-      if (t > teto)
-        t = teto;
+      if (t > teto) t = teto;
     }
-    if (params->taxa_tracao_desce > 0.0f && t < state->ultimo_torque)
-    {
+    if (params->taxa_tracao_desce > 0.0f && t < state->ultimo_torque) {
       float piso = state->ultimo_torque - params->taxa_tracao_desce * dt;
-      if (t < piso)
-        t = piso;
+      if (t < piso) t = piso;
     }
 
     state->ultimo_torque = t;
@@ -292,63 +259,47 @@ void regenStep(
 
   float rpmEf = input->rpm * params->rpm_sinal;
   float faixa = params->rpm_pleno - params->rpm_zero;
-  if (faixa < 1.0f)
-    faixa = 1.0f;
+  if (faixa < 1.0f) faixa = 1.0f;
 
   float fRot = limites((rpmEf - params->rpm_zero) / faixa, 0.0f, 1.0f);
   float fTens = fatorDescendo(input->tensao, params->v_reduz, params->v_corte);
   float fTerm = fatorDescendo(input->term, params->term_ini, params->term_fim);
 
-  if (fRot < 1.0f)
-    adicionaMotivo(&lim, RM_ROTACAO_BAIXA);
-  if (fTens < 1.0f)
-    adicionaMotivo(&lim, RM_LIM_TENSAO);
-  if (fTerm < 1.0f)
-    adicionaMotivo(&lim, RM_LIM_TERMICO);
+  if (fRot < 1.0f) adicionaMotivo(&lim, RM_ROTACAO_BAIXA);
+  if (fTens < 1.0f) adicionaMotivo(&lim, RM_LIM_TENSAO);
+  if (fTerm < 1.0f) adicionaMotivo(&lim, RM_LIM_TERMICO);
 
   float capBase = params->torque_min_cmd * fRot * fTens * fTerm;
 
   float capMotor = (input->tq_min_avl > 0.0f) ? 0.0f : input->tq_min_avl;
-  if (capMotor > alvo)
-    adicionaMotivo(&lim, RM_LIM_MOTOR);
+  if (capMotor > alvo) adicionaMotivo(&lim, RM_LIM_MOTOR);
 
   float omega = rpmEf * 0.10471976f;
-  float capBat = (omega > 1.0f) ? -(params->i_carga_max * input->tensao / omega) : -1.0e9f;
-  if (capBat > alvo)
-    adicionaMotivo(&lim, RM_LIM_BATERIA);
+  float capBat =
+      (omega > 1.0f) ? -(params->i_carga_max * input->tensao / omega) : -1.0e9f;
+  if (capBat > alvo) adicionaMotivo(&lim, RM_LIM_BATERIA);
 
   float cap = capBase;
-  if (capMotor > cap)
-    cap = capMotor;
-  if (capBat > cap)
-    cap = capBat;
+  if (capMotor > cap) cap = capMotor;
+  if (capBat > cap) cap = capBat;
 
-  //  curva de torque negativo (protecao pra nao zerar instantaneamente e nao dar tranco)
+  //  curva de torque negativo (protecao pra nao zerar instantaneamente e nao
+  //  dar tranco)
 
   float r;
-  if (regen)
-  {
-    if (alvo < state->ultimo_torque)
-    {
+  if (regen) {
+    if (alvo < state->ultimo_torque) {
       r = state->ultimo_torque - params->taxa_regen_sobe * dt;
-      if (r < alvo)
-        r = alvo;
-    }
-    else
-    {
+      if (r < alvo) r = alvo;
+    } else {
       r = state->ultimo_torque + params->taxa_regen_solta * dt;
-      if (r > alvo)
-        r = alvo;
+      if (r > alvo) r = alvo;
     }
-  }
-  else
-  {
+  } else {
     r = state->ultimo_torque + params->taxa_regen_solta * dt;
-    if (r > 0.0f)
-      r = 0.0f;
+    if (r > 0.0f) r = 0.0f;
   }
-  if (r < cap)
-    r = cap;
+  if (r < cap) r = cap;
 
   //  output
 
@@ -357,11 +308,11 @@ void regenStep(
   output->alvo = regen ? ((alvo > cap) ? alvo : cap) : 0.0f;
   output->idle = regen && (r == 0.0f);
 
-  if (regen)
-    m |= lim;
+  if (regen) m |= lim;
 
   if (r < 0.0f)
-    output->estado = (lim != 0) ? RegenEstado::Limitado : RegenEstado::Regenerando;
+    output->estado =
+        (lim != 0) ? RegenEstado::Limitado : RegenEstado::Regenerando;
   else
     output->estado = RegenEstado::Pronto;
 
