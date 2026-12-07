@@ -87,9 +87,11 @@ void regenParamsPadrao(RegenParams* params) {
 
   params->pedal_min = 470;
   params->pedal_max = 1150;
-  params->pedal_tolerancia = 100;
+  params->pedal_tolerancia = 700;
   params->pedal_margem_baixa = 150;
   params->pedal_margem_alta = 150;
+
+  params->cortar_tracao_falha = false;
 }
 
 // Reset dos estados
@@ -200,17 +202,21 @@ void regenStep(const RegenParams* params, RegenState* state,
   if (params->usar_flt_id && input->flt_id != params->flt_id_ok)
     adicionaMotivo(&corte, RM_FALHA_BRM);
   if (!dadosOk) adicionaMotivo(&corte, RM_DADO_INVALIDO);
-  if (state->trava_tensao) adicionaMotivo(&corte, RM_TRAVA_SOBRETENSAO);
 
-  if (corte != 0) {
+  //  protecao se der falha no meio  identifica e zera
+  bool haviaRegen = state->ultimo_torque < 0.0f;
+  bool contextoRegen = regen || haviaRegen;
+
+  if (corte != 0 && (contextoRegen || params->cortar_tracao_falha)) {
     state->ultimo_torque = 0.0f;
     output->torque = 0.0f;
     output->alvo = 0.0f;
-    output->idle = regen;
-    output->estado = regen ? RegenEstado::Falha : RegenEstado::Pronto;
+    output->idle = contextoRegen;
+    output->estado = contextoRegen ? RegenEstado::Falha : RegenEstado::Pronto;
     output->motivos = m | corte;
     return;
   }
+  m |= corte;
 
   if (regen && state->ultimo_torque > 0.0f) {
     state->ultimo_torque = 0.0f;
@@ -226,6 +232,19 @@ void regenStep(const RegenParams* params, RegenState* state,
   // ve se o pioto pede regen ou o torque anterior ainda é negativo
 
   bool regenCtx = regen || (state->ultimo_torque < 0.0f);
+
+  // Sobretensão bloqueia a regeneração, mas não a tração
+  if (state->trava_tensao && regenCtx) {
+    state->ultimo_torque = 0.0f;
+
+    output->torque = 0.0f;
+    output->alvo = 0.0f;
+    output->idle = true;
+    output->estado = RegenEstado::Falha;
+    output->motivos = m | RM_TRAVA_SOBRETENSAO;
+
+    return;
+  }
 
   // se não estiver em regen, faz a rampa de torque positivo (tração) e retorna
   //  curva de torque positivo (protecao pra nao zerar instantaneamente e nao

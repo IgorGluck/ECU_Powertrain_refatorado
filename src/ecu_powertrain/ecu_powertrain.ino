@@ -26,9 +26,14 @@ int tolerancePedalcurve = 700;  // ajustado no carro, pendente parametrização
 
 // Parametros Limites de aplicação
 #define limiteTorqueMax 55
-#define limiteTorqueMin -1.0
 #define limiteCorrenteMax 85
-#define limiteCorrenteMin -5
+#if REGEN_HAB
+#define limiteTorqueMin -2.0
+#define limiteCorrenteMin -4
+#else
+#define limiteTorqueMin 0.0
+#define limiteCorrenteMin 0
+#endif
 #define limiteTensaoMax 54
 #define limiteTensaoMin 32
 #define resBateria 0.05
@@ -155,8 +160,10 @@ void preencheRegenInput(bool emDrive) {
 // compila quando o esp32 inicia
 void setup() {
   regenParamsPadrao(&regenParams);  // carrega os parametros padrao do regen
-  regenReset(&regenState);          // reinicia o estado do regen
-
+  regenParams.pedal_min = pedal_min;
+  regenParams.pedal_max = pedal_max;
+  regenParams.pedal_tolerancia = tolerancePedalcurve;
+  regenReset(&regenState);  // reinicia o estado do regen
   Serial.begin(115200);
 
   // pinMode(sinalReset,     INPUT_PULLUP);
@@ -236,8 +243,13 @@ void loop() {
   if (Serial.available() > 0) {
     char comando = Serial.read();
     if (comando == 'r' || comando == 'R') {
-      Serial.println("\n*** COMANDO DE RESET RECEBIDO ***");
-      estadoPowertrain = EstadoPowertrain::Reiniciando;
+      if (estadoPowertrain == EstadoPowertrain::Neutro &&
+          abs((int)msgEstadoAtual.edrv_n_act) < 100) {
+        Serial.println("\n*** COMANDO DE RESET RECEBIDO ***");
+        estadoPowertrain = EstadoPowertrain::Reiniciando;
+      } else {
+        Serial.println("Reset RECUSADO: so em neutro e parado");
+      }
     }
   }
 
@@ -264,69 +276,82 @@ void loop() {
 
   // Leitura Sinal Drive substituicao por switch case
 
-  if (!REGEN_HAB)  // se o modo sombra estiver habilitado entra na maquina de
-                   // estados apenas para calcular
-  {
-    switch (estadoPowertrain) {
-      case EstadoPowertrain::Neutro:  // se estado atual é Neutro
+  switch (estadoPowertrain) {
+    case EstadoPowertrain::Neutro:  // se estado atual é Neutro
 
-        digitalWrite(comEstadoDrive, LOW);  // apaga o led paionel
+      digitalWrite(comEstadoDrive, LOW);  // apaga o led paionel
 
+      msgControle.pt_st_oper_mod_des_edrv =
+          ModoOperacao::Idle;          // motor em Idle
+      msgControle.pt_tq_des_edrv = 0;  // torque == 0
+
+      // só entra em DriveAcelerando se freio E drive pressionados
+      // simultaneamente
+      if (!digitalRead(sinalFreio) && !digitalRead(sinalDrive)) {
+        estadoPowertrain = EstadoPowertrain::DriveAcelerando;
+      }
+      break;
+
+    case EstadoPowertrain::DriveAcelerando:  // se estado atual é Acelerando
+      digitalWrite(comEstadoDrive, HIGH);    // acende o led painel~
+
+      // libera so se o freio nao estiver pressionado
+      if (digitalRead(sinalFreio)) {
+        float torqueDesejado = leituraAcelerador();  // lê o acelerador
+        msgControle.pt_tq_des_edrv =
+            torqueDesejado;  // manda torque para o motor
+        msgControle.pt_st_oper_mod_des_edrv =
+            ModoOperacao::Torque;  // motor em modo torque
+        msgControle.pt_tq_min_edrv =
+            limiteTorqueMin;  // define limite mínimo de torque
+        msgControle.pt_tq_max_edrv =
+            limiteTorqueMax;  // define limite máximo de torque
+
+      }
+
+      else  // freio  pressionado
+      {
         msgControle.pt_st_oper_mod_des_edrv =
             ModoOperacao::Idle;          // motor em Idle
-        msgControle.pt_tq_des_edrv = 0;  // torque == 0
+        msgControle.pt_tq_des_edrv = 0;  // zera o torque
+      }
 
-        // só entra em DriveAcelerando se freio E drive pressionados
-        // simultaneamente
-        if (!digitalRead(sinalFreio) && !digitalRead(sinalDrive)) {
-          estadoPowertrain = EstadoPowertrain::DriveAcelerando;
-        }
-        break;
-
-      case EstadoPowertrain::DriveAcelerando:  // se estado atual é Acelerando
-        digitalWrite(comEstadoDrive, HIGH);    // acende o led painel~
-
-        // libera so se o freio nao estiver pressionado
-        if (digitalRead(sinalFreio)) {
-          float torqueDesejado = leituraAcelerador();  // lê o acelerador
-          msgControle.pt_tq_des_edrv =
-              torqueDesejado;  // manda torque para o motor
-          msgControle.pt_st_oper_mod_des_edrv =
-              ModoOperacao::Torque;  // motor em modo torque
-          msgControle.pt_tq_min_edrv =
-              limiteTorqueMin;  // define limite mínimo de torque
-          msgControle.pt_tq_max_edrv =
-              limiteTorqueMax;  // define limite máximo de torque
-
-        }
-
-        else  // freio  pressionado
-        {
-          msgControle.pt_st_oper_mod_des_edrv =
-              ModoOperacao::Idle;          // motor em Idle
-          msgControle.pt_tq_des_edrv = 0;  // zera o torque
-        }
-
-        // se o botão de drive foi solto, volta para Neutro
-        if (digitalRead(sinalDrive))
-          estadoPowertrain = EstadoPowertrain::Neutro;
-        break;
-
-      case EstadoPowertrain::Reiniciando:
-        reiniciaMotor();
+      // se o botão de drive foi solto, volta para Neutro
+      if (digitalRead(sinalDrive)) {
+        msgControle.pt_tq_des_edrv = 0;
+        msgControle.pt_st_oper_mod_des_edrv = ModoOperacao::Idle;
         estadoPowertrain = EstadoPowertrain::Neutro;
-        break;
+      };
+      break;
 
-      default:
-        break;
-    }
+    case EstadoPowertrain::Reiniciando:
+      reiniciaMotor();
+      estadoPowertrain = EstadoPowertrain::Neutro;
+      break;
+
+    default:
+      break;
   }
 
   // Envia mensagens
   if (millis() - millis_ant > periodo_mensagem)  // janela 10ms
   {
     preencheRegenInput(estadoPowertrain == EstadoPowertrain::DriveAcelerando);
+
     regenStep(&regenParams, &regenState, &regenInput, millis(), &regenOutput);
+
+// integracao do regen e motor
+#if REGEN_HAB
+    if (estadoPowertrain == EstadoPowertrain::DriveAcelerando) {
+      msgControle.pt_tq_des_edrv = regenOutput.torque;
+
+      msgControle.pt_st_oper_mod_des_edrv =
+          regenOutput.idle ? ModoOperacao::Idle : ModoOperacao::Torque;
+
+      msgControle.pt_tq_min_edrv = regenParams.torque_min_cmd;
+      msgControle.pt_tq_max_edrv = limiteTorqueMax;
+    }
+#endif
 
     enviaMsgControle();
     temp_janela++;
@@ -489,7 +514,12 @@ void sequenciaLigacao() {
 
 void reiniciaMotor() {
   Serial.println("Reinicialização requisitada.");
-  delay(100);
+  msgControle.pt_tq_des_edrv = 0;
+  msgControle.pt_st_oper_mod_des_edrv = ModoOperacao::Idle;
+  for (int i = 0; i < 50; i++) {  // 500 ms com torque 0 (corrente cai)
+    enviaMsgControle();
+    delay(10);
+  }
 
   Serial.println("Desligando ignição.");
   msgControle.pt_st_ign_swt = EstadoIgnicao::Off;
@@ -523,13 +553,21 @@ float leituraAcelerador()  // Função de leitura do acelerador (usa média dos
 
   int adcPedal0;
 
-  if (adcPedalvalid(
-          adcPedal10, adcPedal20,
-          tolerancePedalcurve)) {  // Valida divergência entre sensores
+  const int baixo = pedal_min - regenParams.pedal_margem_baixa;
+  const int alto = pedal_max + regenParams.pedal_margem_alta;
+  bool foraFaixa = adcPedal10 < baixo || adcPedal10 > alto ||
+                   adcPedal20 < baixo || adcPedal20 > alto;
+
+  if (!foraFaixa &&
+      adcPedalvalid(adcPedal10, adcPedal20, tolerancePedalcurve)) {
     adcPedal0 = (adcPedal10 + adcPedal20) / 2;  // Média dos dois sensores
   } else {
     adcPedal0 = 0;  // Falha de segurança
-    Serial.println("AVISO: Divergência entre sensores do pedal!");
+    static unsigned long ultimoAviso = 0;
+    if (millis() - ultimoAviso >= 1000) {
+      ultimoAviso = millis();
+      Serial.println("AVISO: pedal invalido (faixa/divergencia)!");
+    }
   }
 
   if (adcPedal0 < pedal_min)

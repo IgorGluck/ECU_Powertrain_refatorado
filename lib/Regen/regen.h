@@ -94,6 +94,8 @@ struct RegenParams {
   int pedal_tolerancia;
   int pedal_margem_baixa;
   int pedal_margem_alta;
+
+  bool cortar_tracao_falha;
 };
 
 // ---------- Entradas de cada ciclo ----------

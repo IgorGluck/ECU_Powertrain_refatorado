@@ -16,7 +16,7 @@ float limites(float a, float min, float max) {
 // tamanho 7
 // conversao de valor fisico para inteiro:
 void converteMsgControle(const PtEdrvDes1& msg, uint8_t* buffer) {
-  int torque_min = (int)limites((msg.pt_tq_min_edrv + 204.6) / 0.1, 0, 2047);
+  int torque_min = (int)limites((msg.pt_tq_min_edrv + 204.7) / 0.1, 0, 2047);
   int torque_des = (int)limites((msg.pt_tq_des_edrv + 200) / 0.1, 0, 4095);
   int torque_max = (int)limites((msg.pt_tq_max_edrv + 0) / 0.1, 0, 2047);
 
